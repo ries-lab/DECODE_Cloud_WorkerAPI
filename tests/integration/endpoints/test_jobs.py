@@ -190,7 +190,7 @@ class TestJobs(_TestEndpoint):
         assert res.json() == "queued"
         # dequeue
         res = client.get(self.endpoint, params={"memory": 1})
-        res = client.get(f"{self.endpoint}/{list(res.json().keys())[0]}/status")
+        res = client.get(f"{self.endpoint}/{next(iter(res.json().keys()))}/status")
         assert res.json() == "pulled"
 
     def test_put_job_status(

@@ -2,10 +2,11 @@ import io
 import os
 import shutil
 from abc import ABC, abstractmethod
+from collections.abc import Generator
 from contextlib import nullcontext
 from io import BytesIO
 from types import SimpleNamespace
-from typing import Any, Generator, cast
+from typing import Any, cast
 
 import pytest
 import requests
@@ -45,9 +46,7 @@ def data_file1_contents() -> str:
 class _TestFilesystem(ABC):
     @abstractmethod
     @pytest.fixture(scope="class")
-    def base_filesystem(
-        self, *args: Any, **kwargs: Any
-    ) -> Generator[FileSystem, Any, None]:
+    def base_filesystem(self, *args: Any, **kwargs: Any) -> Generator[FileSystem, Any]:
         raise NotImplementedError
 
     @abstractmethod
@@ -202,7 +201,7 @@ class _TestFilesystem(ABC):
 
 class TestLocalFilesystem(_TestFilesystem):
     @pytest.fixture(scope="class")
-    def base_filesystem(self, base_dir: str) -> Generator[LocalFilesystem, Any, None]:
+    def base_filesystem(self, base_dir: str) -> Generator[LocalFilesystem, Any]:
         yield LocalFilesystem(base_dir, base_dir)
         try:
             shutil.rmtree(base_dir)
@@ -233,7 +232,7 @@ class TestS3Filesystem(_TestFilesystem):
     @pytest.fixture(scope="class")
     def base_filesystem(
         self, mock_aws_: bool, s3_testing_bucket: S3TestingBucket
-    ) -> Generator[S3Filesystem, Any, None]:
+    ) -> Generator[S3Filesystem, Any]:
         context_manager = mock_aws if mock_aws_ else nullcontext
         with context_manager():
             s3_testing_bucket.create()

@@ -1,6 +1,7 @@
 import abc
+from collections.abc import Generator
 from dataclasses import dataclass, field
-from typing import Any, Generator
+from typing import Any
 
 import pytest
 from fastapi.testclient import TestClient
@@ -10,7 +11,7 @@ from workerfacing_api.main import workerfacing_app
 
 
 @pytest.fixture
-def client() -> Generator[TestClient, None, None]:
+def client() -> Generator[TestClient]:
     # run everything in lifespan context
     with TestClient(workerfacing_app) as client:
         yield client

@@ -14,35 +14,27 @@ jobs:
     timeout-minutes: 10
     steps:
     - uses: actions/checkout@v4
-    - uses: actions/setup-python@v5
+    - uses: astral-sh/setup-uv@v7
       with:
-        python-version: '3.11.10'
-    - name: Install poetry
-      run: |
-        POETRY_VERSION=$(grep -E '^requires-poetry = ' pyproject.toml | sed -E 's/requires-poetry = "(.*)"/\1/')
-        pip install poetry==$POETRY_VERSION
+        enable-cache: true
     - name: Install dependencies
-      run: poetry install
+      run: uv sync --locked
     - name: Ruff check
-      run: poetry run ruff check .
+      run: uv run ruff check .
     - name: Ruff format check
-      run: poetry run ruff format --check .
+      run: uv run ruff format --check .
     - name: Mypy check
-      run: poetry run mypy .
+      run: uv run mypy .
   tests:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
     - uses: actions/checkout@v4
-    - uses: actions/setup-python@v5
+    - uses: astral-sh/setup-uv@v7
       with:
-        python-version: '3.11.10'
-    - name: Install poetry
-      run: |
-        POETRY_VERSION=$(grep -E '^requires-poetry = ' pyproject.toml | sed -E 's/requires-poetry = "(.*)"/\1/')
-        pip install poetry==$POETRY_VERSION
+        enable-cache: true
     - name: Install dependencies
-      run: poetry install
+      run: uv sync --locked
     - name: configure AWS
       uses: aws-actions/configure-aws-credentials@v4
       with:
@@ -51,7 +43,7 @@ jobs:
         aws-region: eu-central-1
     - name: Run tests
       run: |
-        poetry run pytest -m "aws and not(deprecated) or not(aws)" --junitxml=pytest.xml --cov-report=term-missing --cov=workerfacing_api | tee pytest-coverage.txt
+        uv run pytest -m "aws and not(deprecated) or not(aws)" --junitxml=pytest.xml --cov-report=term-missing --cov=workerfacing_api | tee pytest-coverage.txt
         echo "test_exit_code=${PIPESTATUS[0]}" >> $GITHUB_ENV
     - name: Coverage comment
       uses: MishaKav/pytest-coverage-comment@main

@@ -19,9 +19,7 @@ jobs:
       - name: Set version
         id: set-version
         run: |
-          POETRY_VERSION=$(grep -E '^requires-poetry = ' pyproject.toml | sed -E 's/requires-poetry = "(.*)"/\1/')
-          pip install poetry==$POETRY_VERSION
-          VERSION=$(poetry version -s)
+          VERSION=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
           echo "VERSION=$VERSION" >> $GITHUB_OUTPUT
 
       - name: Check if release exists

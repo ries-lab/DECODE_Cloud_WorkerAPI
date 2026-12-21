@@ -112,7 +112,7 @@ async def put_job_status(
     hostname = request.state.current_user.username
     try:
         queue.update_job_status(job_id, status, runtime_details, hostname=hostname)
-    except (JobDeletedException, JobNotAssignedException):
+    except (JobDeletedException, JobNotAssignedException):  # fmt: skip
         # acts as a "cancel job" signal to worker
         raise HTTPException(status_code=httpstatus.HTTP_404_NOT_FOUND)
 

@@ -1,6 +1,7 @@
 import datetime
 import shutil
-from typing import Generator, cast
+from collections.abc import Generator
+from typing import cast
 
 import pytest
 from mypy_boto3_s3 import S3Client
@@ -101,9 +102,9 @@ def override_filesystem_dep(
     s3_testing_bucket: S3TestingBucket,
     base_dir: str,
     monkeypatch: pytest.MonkeyPatch,
-) -> Generator[None, None, None]:
+) -> Generator[None]:
     monkeypatch.setitem(
-        workerfacing_app.dependency_overrides,  # type: ignore
+        workerfacing_app.dependency_overrides,
         filesystem_dep,
         lambda: base_filesystem,
     )
@@ -120,9 +121,9 @@ def override_queue_dep(
     queue: RDSJobQueue,
     rds_testing_instance: RDSTestingInstance,
     monkeypatch: pytest.MonkeyPatch,
-) -> Generator[None, None, None]:
+) -> Generator[None]:
     monkeypatch.setitem(
-        workerfacing_app.dependency_overrides,  # type: ignore
+        workerfacing_app.dependency_overrides,
         queue_dep,
         lambda: queue,
     )
@@ -162,7 +163,7 @@ def override_internal_api_key_secret(
 
 @pytest.fixture
 def base_job(base_filesystem: FileSystem, test_username: str) -> SubmittedJob:
-    time_now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    time_now = datetime.datetime.now(datetime.UTC).isoformat()
     if isinstance(base_filesystem, S3Filesystem):
         base_path = f"s3://{base_filesystem.bucket}"
     else:

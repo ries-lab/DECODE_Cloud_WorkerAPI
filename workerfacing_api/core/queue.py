@@ -10,7 +10,7 @@ import time
 from abc import ABC, abstractmethod
 from contextlib import nullcontext
 from types import TracebackType
-from typing import Any, Type, cast
+from typing import Any, cast
 
 import botocore.exceptions
 from botocore.exceptions import ClientError
@@ -20,6 +20,7 @@ from mypy_boto3_s3 import S3Client
 from mypy_boto3_sqs import SQSClient
 from sqlalchemy import create_engine, not_
 from sqlalchemy.engine import Engine
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Query, Session
 
 from workerfacing_api.crud import job_tracking
@@ -47,7 +48,7 @@ class UpdateLock:
 
     def __exit__(
         self,
-        exc_type: Type[BaseException] | None,
+        exc_type: type[BaseException] | None,
         exc_val: BaseException | None,
         exc_tb: TracebackType | None,
     ) -> None:
@@ -142,7 +143,7 @@ class LocalJobQueue(JobQueue):
             # Push new job
             queue_item = {
                 **job.model_dump(),
-                "creation_timestamp": datetime.datetime.now(datetime.timezone.utc),
+                "creation_timestamp": datetime.datetime.now(datetime.UTC),
             }
             queue[job.environment] = queue[job.environment] + [queue_item]
             # Overwrite
@@ -158,17 +159,14 @@ class LocalJobQueue(JobQueue):
         with open(self.queue_path, "rb+") as f:
             queue = pickle.load(f)
         queue_item: dict[str, Any] = {}
-        if len(queue.get(filter.environment, list())):
+        if len(queue.get(filter.environment, [])):
             queue_item = queue[filter.environment][0]
             env = filter.environment
-        elif len(queue.get(EnvironmentTypes.any, list())):
+        elif len(queue.get(EnvironmentTypes.any, [])):
             queue_item = queue[EnvironmentTypes.any][0]
             env = EnvironmentTypes.any
         if queue_item:
-            age = (
-                datetime.datetime.now(datetime.timezone.utc)
-                - queue_item["creation_timestamp"]
-            )
+            age = datetime.datetime.now(datetime.UTC) - queue_item["creation_timestamp"]
             if (
                 age > datetime.timedelta(seconds=filter.older_than)
                 or env == filter.environment
@@ -205,8 +203,8 @@ class SQSJobQueue(JobQueue):
         self.sqs_client = sqs_client
         self.queue_names = {}
         for environment in EnvironmentTypes:
-            self.queue_names[environment] = f"{str(environment.value)}_queue.fifo"
-        self.queue_urls = dict()
+            self.queue_names[environment] = f"{environment.value!s}_queue.fifo"
+        self.queue_urls = {}
         for environment, queue_name in self.queue_names.items():
             try:
                 self.queue_urls[environment] = self.sqs_client.get_queue_url(
@@ -244,9 +242,7 @@ class SQSJobQueue(JobQueue):
                     k: (v.value if k == "environment" else v)
                     for k, v in job.model_dump().items()
                 },
-                "creation_timestamp": datetime.datetime.now(
-                    datetime.timezone.utc
-                ).isoformat(),
+                "creation_timestamp": datetime.datetime.now(datetime.UTC).isoformat(),
             }
             self.sqs_client.send_message(
                 QueueUrl=self.queue_urls[job.environment],
@@ -284,7 +280,7 @@ class SQSJobQueue(JobQueue):
             message_body = message["Body"]
             queue_item = json.loads(message_body)
             if (
-                datetime.datetime.now(datetime.timezone.utc)
+                datetime.datetime.now(datetime.UTC)
                 - datetime.datetime.fromisoformat(queue_item["creation_timestamp"])
                 > datetime.timedelta(seconds=filter.older_than)
             ) or env == filter.environment:
@@ -338,9 +334,9 @@ class RDSJobQueue(JobQueue):
                 engine.connect()
                 self._engine = engine
                 return engine  # Connection successful
-            except Exception as e:
+            except SQLAlchemyError as e:
                 if retries >= 10:
-                    raise RuntimeError(f"Could not create engine: {str(e)}")
+                    raise RuntimeError(f"Could not create engine: {e!s}")
                 retries += 1
                 time.sleep(60)
 
@@ -393,7 +389,7 @@ class RDSJobQueue(JobQueue):
                         (
                             (
                                 QueuedJob.creation_timestamp
-                                < datetime.datetime.now(datetime.timezone.utc)
+                                < datetime.datetime.now(datetime.UTC)
                                 - datetime.timedelta(seconds=filter.older_than)
                             )
                             & (QueuedJob.environment.is_(None))
@@ -435,7 +431,7 @@ class RDSJobQueue(JobQueue):
             with Session(self.engine) as session:
                 try:
                     job = self.get_job(job_id, session, lock=True)
-                except Exception:
+                except (SQLAlchemyError, RuntimeError, JobNotAssignedException):  # fmt: skip
                     return False
                 if job.status != JobStates.queued.value:
                     return False
@@ -456,8 +452,8 @@ class RDSJobQueue(JobQueue):
     ) -> QueuedJob:
         """Get job information, not necessarily in queue."""
         if not session:
-            with Session(self.engine) as session:
-                return self.get_job(job_id, session, lock, hostname)
+            with Session(self.engine) as db_session:
+                return self.get_job(job_id, db_session, lock, hostname)
         res = session.query(QueuedJob).filter(QueuedJob.id == job_id)
         if lock:
             res = res.with_for_update(of=QueuedJob, nowait=True)
@@ -483,7 +479,7 @@ class RDSJobQueue(JobQueue):
     ) -> None:
         """Internal job status update handler."""
         job.status = status.value
-        job.last_updated = datetime.datetime.now(datetime.timezone.utc)
+        job.last_updated = datetime.datetime.now(datetime.UTC)
         session.add(job)
         session.commit()
         try:
@@ -513,7 +509,7 @@ class RDSJobQueue(JobQueue):
     ) -> tuple[int, int]:
         """Handle a timeout (keepalive signal not received for a long time)."""
         n_retry, n_failed = 0, 0
-        time_now = datetime.datetime.now(datetime.timezone.utc)
+        time_now = datetime.datetime.now(datetime.UTC)
         with Session(self.engine) as session:
             jobs_timeout = session.query(QueuedJob).filter(
                 (QueuedJob.status == JobStates.pulled.value)
@@ -610,13 +606,17 @@ class SQLiteRDSJobQueue(RDSJobQueue):
         with tempfile.TemporaryDirectory() as temp_dir:
             tmp_backup_path = os.path.join(temp_dir, "backup.db")
             tmp_gzip_path = os.path.join(temp_dir, "backup.db.gz")
-            with sqlite3.connect(self.db_path) as source_conn:
-                with sqlite3.connect(tmp_backup_path) as backup_conn:
-                    source_conn.backup(backup_conn)
+            with (
+                sqlite3.connect(self.db_path) as source_conn,
+                sqlite3.connect(tmp_backup_path) as backup_conn,
+            ):
+                source_conn.backup(backup_conn)
 
-            with open(tmp_backup_path, "rb") as f_in:
-                with gzip.open(tmp_gzip_path, "wb") as f_out:
-                    f_out.writelines(f_in)
+            with (
+                open(tmp_backup_path, "rb") as f_in,
+                gzip.open(tmp_gzip_path, "wb") as f_out,
+            ):
+                f_out.writelines(f_in)
             self.s3_client.upload_file(tmp_gzip_path, self.s3_bucket, self.BACKUP_KEY)
             return True
 
@@ -636,9 +636,11 @@ class SQLiteRDSJobQueue(RDSJobQueue):
             tmp_gzip_path = os.path.join(temp_dir, "backup.db.gz")
             tmp_backup_path = os.path.join(temp_dir, "backup.db")
             self.s3_client.download_file(self.s3_bucket, self.BACKUP_KEY, tmp_gzip_path)
-            with gzip.open(tmp_gzip_path, "rb") as f_in:
-                with open(tmp_backup_path, "wb") as f_out:
-                    f_out.write(f_in.read())
+            with (
+                gzip.open(tmp_gzip_path, "rb") as f_in,
+                open(tmp_backup_path, "wb") as f_out,
+            ):
+                f_out.write(f_in.read())
             os.makedirs(os.path.dirname(self.db_path), exist_ok=True)
             os.rename(tmp_backup_path, self.db_path)
             return True

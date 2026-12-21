@@ -25,9 +25,9 @@ user_data_root_path = os.environ.get("USER_DATA_ROOT_PATH")
 
 
 # Queue
-max_retries = int(os.environ.get("MAX_RETRIES", 2))
-timeout_failure = int(os.environ.get("TIMEOUT_FAILURE", 300))
-retry_different = bool(int(os.environ.get("RETRY_DIFFERENT", 1)))
+max_retries = int(os.environ.get("MAX_RETRIES", "2"))
+timeout_failure = int(os.environ.get("TIMEOUT_FAILURE", "300"))
+retry_different = bool(int(os.environ.get("RETRY_DIFFERENT", "1")))
 queue_db_url = os.environ.get("QUEUE_DB_URL", "sqlite:///./sql_queue.db")  # RDB queue
 
 queue_db_secret = get_secret_from_env("QUEUE_DB_SECRET")
