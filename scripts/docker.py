@@ -13,17 +13,9 @@ def _get_client() -> docker.DockerClient:
 def _get_package_name() -> str:
     with open("pyproject.toml", "r") as file:
         pyproject_data = toml.load(file)
-    pkg_name = pyproject_data["tool"]["poetry"]["name"]
+    pkg_name = pyproject_data["project"]["name"]
     assert isinstance(pkg_name, str)
     return pkg_name
-
-
-def _get_python_version() -> str:
-    with open("pyproject.toml", "r") as file:
-        pyproject_data = toml.load(file)
-    python_version = pyproject_data["tool"]["poetry"]["dependencies"]["python"]
-    assert isinstance(python_version, str)
-    return python_version
 
 
 def _get_git_branch() -> str:
@@ -41,7 +33,6 @@ def build() -> None:
         nocache=True,
         rm=True,
         pull=True,
-        buildargs={"PYTHON_VERSION": _get_python_version()},
     )
 
 
@@ -88,5 +79,6 @@ def cleanup() -> None:
     stop()
     client = _get_client()
     for image in client.images.list(name=_get_package_name()):
+        assert image.id is not None
         client.images.remove(image.id, force=True)
     client.images.prune(filters={"dangling": True})

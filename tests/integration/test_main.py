@@ -116,6 +116,7 @@ class TestCronBackupDatabase:
         backup_data = gzip.decompress(backup_data_gzip)
         with tempfile.NamedTemporaryFile(suffix=".db") as tmp_file:
             tmp_file.write(backup_data)
+            tmp_file.flush()
             tmp_path = tmp_file.name
             conn = sqlite3.connect(tmp_path)
             cursor = conn.cursor()
@@ -162,7 +163,7 @@ class TestCronBackupDatabase:
             s3_bucket=s3_testing_bucket.bucket_name,
         )
         monkeypatch.setitem(
-            workerfacing_app.dependency_overrides,  # type: ignore
+            workerfacing_app.dependency_overrides,
             queue_dep,
             lambda: new_queue,
         )

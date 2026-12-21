@@ -1,7 +1,7 @@
 import asyncio
 import logging
+from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
 
 import dotenv
 from fastapi import Depends, FastAPI
@@ -23,7 +23,7 @@ async def cron_handle_timeouts(queue: RDSJobQueue) -> None:
             timeout_failure = settings.timeout_failure
             n_retry, n_fail = queue.handle_timeouts(max_retries, timeout_failure)
             logger.info(f"Silent fails check: {n_retry} re-queued, {n_fail} failed.")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - keep the background loop alive
             logger.error(f"Silent fails check: failed with {e}")
         await asyncio.sleep(settings.cron_timeout_check_interval)
 
@@ -36,13 +36,13 @@ async def cron_backup_database(queue: RDSJobQueue) -> None:
         try:
             if await asyncio.to_thread(queue.backup):
                 logger.info("Backed up database.")
-        except Exception as e:
+        except Exception as e:  # noqa: BLE001 - keep the background loop alive
             logger.error(f"Database backup failed with {e}")
         await asyncio.sleep(settings.cron_backup_interval)
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
+async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     queue = app.dependency_overrides.get(
         dependencies.queue_dep, dependencies.queue_dep
     )()

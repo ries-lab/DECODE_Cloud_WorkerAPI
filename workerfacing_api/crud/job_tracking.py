@@ -1,7 +1,7 @@
 import requests
 from fastapi.encoders import jsonable_encoder
 
-import workerfacing_api.settings as settings
+from workerfacing_api import settings
 from workerfacing_api.exceptions import JobDeletedException
 from workerfacing_api.schemas.rds_models import JobStates
 

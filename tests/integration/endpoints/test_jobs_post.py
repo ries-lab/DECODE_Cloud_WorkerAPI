@@ -1,5 +1,5 @@
 import datetime
-from typing import Any
+from typing import Any, cast
 from unittest.mock import MagicMock
 
 import pytest
@@ -17,11 +17,11 @@ def queue_enqueue(monkeypatch: pytest.MonkeyPatch) -> MagicMock:
     queue = MagicMock()
     queue.enqueue = MagicMock()
     monkeypatch.setitem(
-        workerfacing_app.dependency_overrides,  # type: ignore
+        workerfacing_app.dependency_overrides,
         queue_dep,
         lambda: queue,
     )
-    return queue.enqueue
+    return cast(MagicMock, queue.enqueue)
 
 
 @pytest.fixture

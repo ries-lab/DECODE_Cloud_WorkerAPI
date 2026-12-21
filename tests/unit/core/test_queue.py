@@ -3,12 +3,15 @@ import datetime
 import random
 import threading
 import time
+from collections.abc import Generator
 from contextlib import nullcontext
-from typing import Any, Generator, cast
+from typing import Any, cast
 
 import boto3
 import pytest
+from botocore.exceptions import ClientError
 from moto import mock_aws
+from sqlalchemy.exc import SQLAlchemyError
 
 from tests.conftest import RDSTestingInstance
 from workerfacing_api.core.queue import (
@@ -17,6 +20,7 @@ from workerfacing_api.core.queue import (
     RDSJobQueue,
     SQSJobQueue,
 )
+from workerfacing_api.exceptions import JobNotAssignedException
 from workerfacing_api.schemas.queue_jobs import (
     AppSpecs,
     EnvironmentTypes,
@@ -38,7 +42,7 @@ def get_job(
     group: str | None = None,
     priority: int = 5,
 ) -> SubmittedJob:
-    time_now = datetime.datetime.now(datetime.timezone.utc).isoformat()
+    time_now = datetime.datetime.now(datetime.UTC).isoformat()
     return SubmittedJob(
         job=JobSpecs(
             app=AppSpecs(cmd=["cmd"], env={"env": "var"}),
@@ -55,14 +59,14 @@ def get_job(
 
 class _TestJobQueue(abc.ABC):
     @pytest.fixture(scope="class")
-    def base_queue(self, *args: Any, **kwargs: Any) -> Generator[JobQueue, Any, None]:
+    def base_queue(self, *args: Any, **kwargs: Any) -> Generator[JobQueue, Any]:
         # class-scoped, creates the base infrastructure
         raise NotImplementedError
 
     @pytest.fixture
     def queue(
         self, base_queue: JobQueue, *args: Any, **kwargs: Any
-    ) -> Generator[JobQueue, Any, None]:
+    ) -> Generator[JobQueue, Any]:
         # function-scoped, clears the queue (delete)
         # and re-initializes it (create) before every test
         base_queue.delete()
@@ -72,7 +76,7 @@ class _TestJobQueue(abc.ABC):
                 base_queue.create()
                 success = True
                 break
-            except Exception:
+            except (SQLAlchemyError, ClientError):  # fmt: skip
                 time.sleep(10)
         if not success:
             raise RuntimeError("Could not create queue")
@@ -156,7 +160,7 @@ class _TestJobQueue(abc.ABC):
         assert (
             3
             == len(found_jobs_filt)
-            == len(set([job[1].meta.job_id for job in found_jobs_filt]))
+            == len({job[1].meta.job_id for job in found_jobs_filt})
         )
 
 
@@ -164,7 +168,7 @@ class TestLocalQueue(_TestJobQueue):
     @pytest.fixture(scope="class")
     def base_queue(
         self, tmpdir_factory: pytest.TempdirFactory
-    ) -> Generator[LocalJobQueue, Any, None]:
+    ) -> Generator[LocalJobQueue, Any]:
         queue_path = str(tmpdir_factory.mktemp("queue") / "queue.pkl")
         base_queue = LocalJobQueue(queue_path)
         yield base_queue
@@ -180,7 +184,7 @@ class TestSQSQueue(_TestJobQueue):
         return cast(bool, request.param)
 
     @pytest.fixture(scope="class")
-    def base_queue(self, mock_aws_: bool) -> Generator[SQSJobQueue, Any, None]:
+    def base_queue(self, mock_aws_: bool) -> Generator[SQSJobQueue, Any]:
         context_manager = mock_aws if mock_aws_ else nullcontext
         with context_manager():
             yield SQSJobQueue(boto3.client("sqs", "eu-central-1"))
@@ -188,9 +192,7 @@ class TestSQSQueue(_TestJobQueue):
 
 class _TestRDSQueue(_TestJobQueue, abc.ABC):
     @pytest.fixture(scope="class")
-    def base_queue(
-        self, *args: Any, **kwargs: Any
-    ) -> Generator[RDSJobQueue, Any, None]:
+    def base_queue(self, *args: Any, **kwargs: Any) -> Generator[RDSJobQueue, Any]:
         raise NotImplementedError
 
     # additional tests for additional functionality
@@ -279,7 +281,7 @@ class _TestRDSQueue(_TestJobQueue, abc.ABC):
         assert res[1].meta.job_id == 0
 
         # first worker cannot update
-        with pytest.raises(Exception):
+        with pytest.raises(JobNotAssignedException):
             queue.update_job_status(job_id, status=JobStates.running, hostname="first")
 
         # second worker can update
@@ -295,7 +297,7 @@ class TestRDSLocalQueue(_TestRDSQueue):
     @pytest.fixture(scope="class")
     def base_queue(
         self, tmpdir_factory: pytest.TempdirFactory
-    ) -> Generator[RDSJobQueue, Any, None]:
+    ) -> Generator[RDSJobQueue, Any]:
         yield RDSJobQueue(f"sqlite:///{tmpdir_factory.mktemp('queue')}/local.db")
 
 
@@ -304,7 +306,7 @@ class TestRDSAWSQueue(_TestRDSQueue):
     @pytest.fixture(scope="class")
     def base_queue(
         self, rds_testing_instance: RDSTestingInstance
-    ) -> Generator[RDSJobQueue, Any, None]:
+    ) -> Generator[RDSJobQueue, Any]:
         rds_testing_instance.create()
         yield RDSJobQueue(rds_testing_instance.db_url)
         rds_testing_instance.cleanup()

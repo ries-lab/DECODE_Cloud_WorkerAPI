@@ -24,10 +24,8 @@ jobs:
         id: set-version
         run: |
           if [ "${{ github.event_name }}" == "workflow_run" ]; then
-            POETRY_VERSION=$(grep -E '^requires-poetry = ' pyproject.toml | sed -E 's/requires-poetry = "(.*)"/\1/')
-            pip install poetry==$POETRY_VERSION
             PROD=true
-            VERSION=$(poetry version -s)
+            VERSION=$(python -c 'import tomllib; print(tomllib.load(open("pyproject.toml", "rb"))["project"]["version"])')
             REF=refs/tags/$VERSION
           else
             REF=$GITHUB_REF
@@ -50,13 +48,6 @@ jobs:
           ref: ${{ steps.set-version.outputs.REF }}
           fetch-depth: 0
 
-      - name: Get Python version
-        id: get-python-version
-        run: |
-          pip install toml
-          PYTHON_VERSION=$(python -c 'import scripts.vars; scripts.vars.get_python_version()')
-          echo "PYTHON_VERSION=$PYTHON_VERSION" >> $GITHUB_OUTPUT
-
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v2
         with:
@@ -76,7 +67,6 @@ jobs:
           PROD: ${{ steps.set-version.outputs.PROD }}
           ECR_REGISTRY: public.ecr.aws/w2b7b8c0
           ECR_REPOSITORY: decode-cloud/worker-api
-          PYTHON_VERSION: ${{ steps.get-python-version.outputs.PYTHON_VERSION }}
         run: |
           if ! aws ecr-public describe-repositories --repository-names $ECR_REPOSITORY --region us-east-1 2>/dev/null; then
             aws ecr-public create-repository --repository-name $ECR_REPOSITORY --region us-east-1
@@ -88,7 +78,7 @@ jobs:
             echo "Image $IMAGE_REF already exists, nothing pushed" >> $GITHUB_STEP_SUMMARY
           else
             NEW_IMAGE=true
-            docker build --build-arg PYTHON_VERSION=$PYTHON_VERSION -t $IMAGE_REF .
+            docker build -t $IMAGE_REF .
             docker push $IMAGE_REF
             echo "## 🚀 Published Docker Image: $IMAGE_REF" >> $GITHUB_STEP_SUMMARY
             if [[ $PROD == "true" ]]; then
